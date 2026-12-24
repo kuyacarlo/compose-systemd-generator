@@ -69,7 +69,23 @@ name. The generator itself is provider-agnostic: it invokes the executable
 and must contain `KEY=VALUE` lines. Compose files consume that runtime file via
 `env_file:` and/or variable interpolation from the unit's `EnvironmentFile=`.
 A ready-to-install OpenBao adapter and the `compose-secrets` dispatcher live
-under `contrib/`.
+under `contrib/`. Copy both to `~/.local/bin/` (or another directory on the
+generator's PATH) and make them executable. A minimal consumer compose file:
+
+```yaml
+x-compose-systemd-secrets: openbao
+services:
+  app:
+    image: example/app
+    env_file:
+      - /run/user/1000/compose-secrets/app.env
+    environment:
+      DATABASE_URL: ${DATABASE_URL}
+```
+
+The `env_file:` line passes the fetched values into the container; `${VAR}`
+interpolation works because the generated unit exports the same file through
+`EnvironmentFile=`.
 
 Unit names are sanitized to `[a-zA-Z0-9_-]`; two files resolving to the same
 unit name — the first one wins, the rest are skipped with a warning.
@@ -118,6 +134,8 @@ make test
 | `COMPOSE_SYSTEMD_DIR` | `$HOME/.config/containers/compose/` | Directory to scan for Compose YAML files |
 | `QUADLET_COMPOSE_DIR` | — | Legacy alias, used only when `COMPOSE_SYSTEMD_DIR` is unset |
 | `HITCH_COMPOSE_DIR` | — | Legacy alias, used only when the above are unset |
+| `COMPOSE_SYSTEMD_SECRETS_HOOK` | `$HOME/.local/bin/compose-secrets`, then PATH | Secrets hook executable |
+| `COMPOSE_SYSTEMD_SECRETS_DIR` | `$XDG_RUNTIME_DIR/compose-secrets` | Runtime directory for fetched env files |
 
 ## License
 
