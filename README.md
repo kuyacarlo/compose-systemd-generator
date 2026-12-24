@@ -46,7 +46,28 @@ Top-level extension fields in the compose YAML:
 name: myapp                    # unit + project name (recommended always)
 x-compose-systemd-disable: true  # generate unit, but do not autostart it
 x-compose-systemd-stop: stop     # ExecStop uses 'compose stop' instead of 'down'
+x-compose-systemd-secrets: openbao     # fetch secrets at start (see below)
+x-compose-systemd-secrets: infisical:prod/app  # provider:ref form
 ```
+
+### Secrets managers
+
+`x-compose-systemd-secrets` makes the generated unit fetch a runtime env file
+before `ExecStart`:
+
+```ini
+ExecStartPre=/usr/local/bin/compose-secrets openbao immich /run/user/1000/compose-secrets/immich.env
+EnvironmentFile=/run/user/1000/compose-secrets/immich.env
+```
+
+The value is `provider` or `provider:ref`. `ref` defaults to the compose project
+name. The generator itself is provider-agnostic: it invokes the executable
+`compose-secrets` (or `$COMPOSE_SYSTEMD_SECRETS_HOOK`) with
+`<provider> <ref> <output-env-file>`. Any secrets manager works by installing a
+`compose-secrets-<provider>` adapter; the output file lives under
+`$XDG_RUNTIME_DIR/compose-secrets` (override with `$COMPOSE_SYSTEMD_SECRETS_DIR`)
+and must contain `KEY=VALUE` lines. Compose files consume that runtime file via
+`env_file:` and/or variable interpolation from the unit's `EnvironmentFile=`.
 
 Unit names are sanitized to `[a-zA-Z0-9_-]`; two files resolving to the same
 unit name — the first one wins, the rest are skipped with a warning.
@@ -75,7 +96,11 @@ systemctl --user daemon-reload
 ```
 
 `make install` places `compose-systemd-generator` in
-`~/.config/systemd/user-generators/`.
+`/usr/local/lib/systemd/user-generators/` (override with `GENERATOR_DIR=`).
+systemd user managers do not search `~/.config/systemd/user-generators/`; the
+system/user generator search path is `/run/systemd/user-generators`,
+`/etc/systemd/user-generators`, `/usr/local/lib/systemd/user-generators`, then
+`/usr/lib/systemd/user-generators`. Then run `systemctl --user daemon-reload`.
 
 ## Build and test
 
