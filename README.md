@@ -68,6 +68,8 @@ name. The generator itself is provider-agnostic: it invokes the executable
 `$XDG_RUNTIME_DIR/compose-secrets` (override with `$COMPOSE_SYSTEMD_SECRETS_DIR`)
 and must contain `KEY=VALUE` lines. Compose files consume that runtime file via
 `env_file:` and/or variable interpolation from the unit's `EnvironmentFile=`.
+A ready-to-install OpenBao adapter and the `compose-secrets` dispatcher live
+under `contrib/`.
 
 Unit names are sanitized to `[a-zA-Z0-9_-]`; two files resolving to the same
 unit name — the first one wins, the rest are skipped with a warning.
