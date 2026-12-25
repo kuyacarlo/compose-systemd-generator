@@ -319,7 +319,7 @@ services:
 	envPath := "/run/user/1000/compose-secrets/vaulted.env"
 	for _, want := range []string{
 		"ExecStartPre=/usr/local/bin/my-secrets openbao vaulted " + envPath,
-		"EnvironmentFile=" + envPath,
+		"EnvironmentFile=-" + envPath,
 	} {
 		if !strings.Contains(content, want) {
 			t.Errorf("unit missing %q\n\nGot:\n%s", want, content)
@@ -358,7 +358,7 @@ services:
 	if !strings.Contains(content, "ExecStartPre=/opt/hooks/secrets infisical prod/app "+envPath) {
 		t.Errorf("unit missing hook with explicit ref:\n%s", content)
 	}
-	if !strings.Contains(content, "EnvironmentFile="+envPath) {
+	if !strings.Contains(content, "EnvironmentFile=-"+envPath) {
 		t.Errorf("unit missing EnvironmentFile:\n%s", content)
 	}
 }

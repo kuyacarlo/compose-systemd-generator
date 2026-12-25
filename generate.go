@@ -79,7 +79,11 @@ func generateUnit(info *ComposeInfo) string {
 		envPath := filepath.Join(resolveSecretsDir(), info.Name+".env")
 		b.WriteString(fmt.Sprintf("ExecStartPre=%s %s %s %s\n",
 			resolveSecretsHook(), info.SecretProvider, info.SecretRef, envPath))
-		b.WriteString(fmt.Sprintf("EnvironmentFile=%s\n", envPath))
+		// Leading '-' makes systemd treat the file as optional. The secrets
+		// hook in ExecStartPre creates it; without '-' systemd fails to load
+		// the missing file before ExecStartPre can run (e.g. after reboot,
+		// when the runtime tmpfs is empty).
+		b.WriteString(fmt.Sprintf("EnvironmentFile=-%s\n", envPath))
 	}
 
 	b.WriteString(fmt.Sprintf("ExecStart=/usr/bin/podman compose -f %s up -d\n", filename))

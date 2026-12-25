@@ -57,8 +57,14 @@ before `ExecStart`:
 
 ```ini
 ExecStartPre=/usr/local/bin/compose-secrets openbao immich /run/user/1000/compose-secrets/immich.env
-EnvironmentFile=/run/user/1000/compose-secrets/immich.env
+EnvironmentFile=-/run/user/1000/compose-secrets/immich.env
 ```
+
+The leading `-` marks the runtime env file as optional: it does not exist on a
+fresh boot (the runtime directory is tmpfs), and the `ExecStartPre` hook
+creates it before `ExecStart` runs. `ExecStart` still receives the values
+because systemd reads `EnvironmentFile=` immediately before spawning each
+command.
 
 The value is `provider` or `provider:ref`. `ref` defaults to the compose project
 name. The generator itself is provider-agnostic: it invokes the executable
