@@ -2,10 +2,45 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
+
+// resolveSecretsHook returns the secrets hook executable. The hook protocol is
+// <hook> <provider> <ref> <output-env-file>; any secrets manager is supported
+// by installing a hook that understands that provider.
+func resolveSecretsHook() string {
+	if hook := strings.TrimSpace(os.Getenv("COMPOSE_SYSTEMD_SECRETS_HOOK")); hook != "" {
+		return hook
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		p := filepath.Join(home, ".local", "bin", "compose-secrets")
+		if st, err := os.Stat(p); err == nil && !st.IsDir() && st.Mode()&0111 != 0 {
+			return p
+		}
+	}
+	if p, err := exec.LookPath("compose-secrets"); err == nil {
+		return p
+	}
+	return "compose-secrets"
+}
+
+// resolveSecretsDir returns the per-user runtime directory holding fetched env
+// files. It defaults to a tmpfs path under XDG_RUNTIME_DIR so secrets are not
+// persisted to disk.
+func resolveSecretsDir() string {
+	if dir := strings.TrimSpace(os.Getenv("COMPOSE_SYSTEMD_SECRETS_DIR")); dir != "" {
+		return dir
+	}
+	if runtimeDir := strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR")); runtimeDir != "" {
+		return filepath.Join(runtimeDir, "compose-secrets")
+	}
+	return filepath.Join("/run/user", strconv.Itoa(os.Getuid()), "compose-secrets")
+}
 
 // generateUnit produces the systemd unit file content for a compose service.
 func generateUnit(info *ComposeInfo) string {
@@ -38,6 +73,17 @@ func generateUnit(info *ComposeInfo) string {
 				net, net,
 			))
 		}
+	}
+
+	if info.SecretProvider != "" {
+		envPath := filepath.Join(resolveSecretsDir(), info.Name+".env")
+		b.WriteString(fmt.Sprintf("ExecStartPre=%s %s %s %s\n",
+			resolveSecretsHook(), info.SecretProvider, info.SecretRef, envPath))
+		// Leading '-' makes systemd treat the file as optional. The secrets
+		// hook in ExecStartPre creates it; without '-' systemd fails to load
+		// the missing file before ExecStartPre can run (e.g. after reboot,
+		// when the runtime tmpfs is empty).
+		b.WriteString(fmt.Sprintf("EnvironmentFile=-%s\n", envPath))
 	}
 
 	b.WriteString(fmt.Sprintf("ExecStart=/usr/bin/podman compose -f %s up -d\n", filename))

@@ -22,6 +22,11 @@ type ComposeInfo struct {
 	// StopMode is "down" (default) or "stop", set via
 	// x-compose-systemd-stop: stop|down.
 	StopMode string
+	// SecretProvider and SecretRef are set by x-compose-systemd-secrets:
+	// provider or provider:ref. The provider is passed to the secrets hook;
+	// this generator never knows how to talk to a secrets manager itself.
+	SecretProvider string
+	SecretRef      string
 }
 
 // composeFile is a minimal representation of a Docker Compose file.
@@ -31,7 +36,11 @@ type composeFile struct {
 
 	XDisable bool   `yaml:"x-compose-systemd-disable"`
 	XStop    string `yaml:"x-compose-systemd-stop"`
+	XSecrets string `yaml:"x-compose-systemd-secrets"`
 }
+
+var validSecretProvider = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+var validSecretRef = regexp.MustCompile(`^[A-Za-z0-9_.:/-]+$`)
 
 type composeNetworkDef struct {
 	External bool `yaml:"external"`
@@ -101,11 +110,31 @@ func parseComposeFile(path string) (*ComposeInfo, error) {
 		fmt.Fprintf(os.Stderr, "compose-systemd-generator: %s: ignoring invalid x-compose-systemd-stop %q (want stop|down)\n", path, cf.XStop)
 	}
 
+	var secretProvider, secretRef string
+	if spec := strings.TrimSpace(cf.XSecrets); spec != "" {
+		secretProvider = spec
+		if i := strings.Index(spec, ":"); i >= 0 {
+			secretProvider = strings.TrimSpace(spec[:i])
+			secretRef = strings.TrimSpace(spec[i+1:])
+		}
+		if !validSecretProvider.MatchString(secretProvider) {
+			return nil, fmt.Errorf("invalid x-compose-systemd-secrets provider %q", secretProvider)
+		}
+		if secretRef == "" {
+			secretRef = name
+		}
+		if !validSecretRef.MatchString(secretRef) {
+			return nil, fmt.Errorf("invalid x-compose-systemd-secrets ref %q", secretRef)
+		}
+	}
+
 	return &ComposeInfo{
 		Name:             name,
 		SourcePath:       path,
 		ExternalNetworks: extNets,
 		Autostart:        !cf.XDisable,
 		StopMode:         stopMode,
+		SecretProvider:   secretProvider,
+		SecretRef:        secretRef,
 	}, nil
 }

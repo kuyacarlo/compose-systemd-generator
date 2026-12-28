@@ -292,3 +292,118 @@ networks:
 		t.Error("should not create ExecStartPre for non-external network 'internal'")
 	}
 }
+
+func TestSecretsExtension(t *testing.T) {
+	t.Setenv("COMPOSE_SYSTEMD_SECRETS_HOOK", "/usr/local/bin/my-secrets")
+	t.Setenv("COMPOSE_SYSTEMD_SECRETS_DIR", "/run/user/1000/compose-secrets")
+
+	composeDir := t.TempDir()
+	outputDir := t.TempDir()
+	cf := `name: vaulted
+x-compose-systemd-secrets: openbao
+services:
+  app:
+    image: nginx:latest
+`
+	if err := os.WriteFile(filepath.Join(composeDir, "vaulted.yml"), []byte(cf), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(composeDir, outputDir); err != nil {
+		t.Fatalf("run() failed: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(outputDir, "vaulted.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(data)
+	envPath := "/run/user/1000/compose-secrets/vaulted.env"
+	for _, want := range []string{
+		"ExecStartPre=/usr/local/bin/my-secrets openbao vaulted " + envPath,
+		"EnvironmentFile=-" + envPath,
+	} {
+		if !strings.Contains(content, want) {
+			t.Errorf("unit missing %q\n\nGot:\n%s", want, content)
+		}
+	}
+	// The secrets hook must run before ExecStart.
+	if strings.Index(content, "ExecStartPre=/usr/local/bin/my-secrets") > strings.Index(content, "ExecStart=/usr/bin/podman") {
+		t.Errorf("secrets hook is after ExecStart:\n%s", content)
+	}
+}
+
+func TestSecretsExtensionExplicitRef(t *testing.T) {
+	t.Setenv("COMPOSE_SYSTEMD_SECRETS_HOOK", "/opt/hooks/secrets")
+	t.Setenv("COMPOSE_SYSTEMD_SECRETS_DIR", "/tmp/secrets-runtime")
+
+	composeDir := t.TempDir()
+	outputDir := t.TempDir()
+	cf := `name: app
+x-compose-systemd-secrets: infisical:prod/app
+services:
+  web:
+    image: nginx:latest
+`
+	if err := os.WriteFile(filepath.Join(composeDir, "app.yml"), []byte(cf), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(composeDir, outputDir); err != nil {
+		t.Fatalf("run() failed: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(outputDir, "app.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	content := string(data)
+	envPath := "/tmp/secrets-runtime/app.env"
+	if !strings.Contains(content, "ExecStartPre=/opt/hooks/secrets infisical prod/app "+envPath) {
+		t.Errorf("unit missing hook with explicit ref:\n%s", content)
+	}
+	if !strings.Contains(content, "EnvironmentFile=-"+envPath) {
+		t.Errorf("unit missing EnvironmentFile:\n%s", content)
+	}
+}
+
+func TestSecretsExtensionInvalidProvider(t *testing.T) {
+	composeDir := t.TempDir()
+	outputDir := t.TempDir()
+	cf := `name: bad
+x-compose-systemd-secrets: "openbao; rm -rf /"
+services:
+  app:
+    image: nginx:latest
+`
+	if err := os.WriteFile(filepath.Join(composeDir, "bad.yml"), []byte(cf), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(composeDir, outputDir); err != nil {
+		t.Fatalf("run() should skip invalid file, got: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(outputDir, "bad.service")); !os.IsNotExist(err) {
+		t.Error("invalid secrets provider should skip generating the unit")
+	}
+}
+
+func TestSecretsExtensionNoSecretsNoHook(t *testing.T) {
+	t.Setenv("COMPOSE_SYSTEMD_SECRETS_HOOK", "/usr/local/bin/my-secrets")
+	t.Setenv("COMPOSE_SYSTEMD_SECRETS_DIR", "/run/user/1000/compose-secrets")
+	composeDir := t.TempDir()
+	outputDir := t.TempDir()
+	cf := `name: plain
+services:
+  app:
+    image: nginx:latest
+`
+	if err := os.WriteFile(filepath.Join(composeDir, "plain.yml"), []byte(cf), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(composeDir, outputDir); err != nil {
+		t.Fatalf("run() failed: %v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(outputDir, "plain.service"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "ExecStartPre") || strings.Contains(string(data), "EnvironmentFile") {
+		t.Errorf("unit should not invoke secrets hook without extension:\n%s", data)
+	}
+}
